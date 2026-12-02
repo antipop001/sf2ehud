@@ -18,15 +18,18 @@ Shared conventions live in `~/CLAUDE.md` (drive layout, `agy`, Ralph loops). Thi
 
 ## Smoke server (foundrySB, CT 211 — shared with rt/wfvtt; details in `~/wfvtt/CLAUDE.md` §3)
 
-- World **`sf2e-smoketest`**, system sf2e 1.6.1, Foundry 14.369, GM seat `Gamemaster` (no password). Argon core `enhancedcombathud` 5.0.1 is installed and enabled.
+- World **`sf2e-smoketest`**, system sf2e 1.7.2, Foundry 14.371, GM seat `Gamemaster` (no password). Argon core `enhancedcombathud` 5.1.0 is installed and enabled. (Updated and migrated 2026-12-02; pre-migration tarball at `/tmp/sf2e-smoketest-premigration-20261202-171027.tar.gz` on the box, plus Foundry's own migration backup.)
+- **Update server packages** with `tests/e2e/update_packages.py system:sf2e=<manifest> module:enhancedcombathud=<manifest>` (Foundry's installer, world down), then relaunch with `WF_ACCEPT_MIGRATION=1` only after backing up the world: the migration is one-way.
 - Deploy: `tools/deploy_smoke.sh` (syntax gate → rsync → restart). **A restart drops the world to /setup**; relaunch with
-  `set -a; . ~/.config/wfvtt-smoke; set +a; WF_SMOKE_WORLD=sf2e-smoketest ~/.venvs/playwright/bin/python ~/wfvtt/tools/launch_smoke_world.py`
-- Tests: `PLAYWRIGHT_BROWSERS_PATH=/mnt/project_data/playwright ~/.venvs/playwright/bin/python tests/e2e/<script>.py`
+  `set -a; . ~/.config/wfvtt-smoke; set +a; WF_SMOKE_WORLD=sf2e-smoketest /mnt/project_data/tools/playwright-venv/bin/python ~/wfvtt/tools/launch_smoke_world.py`
+- Tests: `PLAYWRIGHT_BROWSERS_PATH=/mnt/project_data/playwright /mnt/project_data/tools/playwright-venv/bin/python tests/e2e/<script>.py` (the 3.12 venvs died in the Python 3.14 upgrade; see `~/CLAUDE.md` §1)
   - `smoke_hud.py [iconic]` enables the module, imports an iconic (default: lowest level), binds Argon, reports page errors, screenshots.
   - `probe_hud_detail.py` strikes/skills drawer/live rolls; `probe_sets_npc.py` weapon sets, tooltips, an NPC bind.
   - `probe_spells.py` spell panels per action cost, slot/focus uses, tooltips, and casts through the HUD's own click actions (consumes slots; restore afterwards).
+  - `probe_conditions.py` Argon 5.1.0 Conditions tab: renders, level badges, left/right-click stepping; removes what it added.
   - **Target a specific actor** with `SF2E_SMOKE_ACTOR="<exact world actor name>"`; otherwise the probes use the first character.
   - **Higher levels:** compendium iconics stop at level 7. `setup_leveled.py "Zemir (Level 7)" 10` imports a copy, raises it through the system's level-up path (class features, HP) and places its token. Spell slots, skill ranks, feats and gear stay at the source level: those are build choices, not something to invent. `list_iconics.py` / `iconic_classes.py` show what is available.
 - **Probe gotcha:** Argon builds panel buttons on demand (`await panel._getButtons()`), not in `_buttons`; a spell button's action is `_clickAction`. Bigger actors take longer to bind, so poll for `ui.ARGON._actor` and `components.drawer` instead of a fixed sleep.
 - **Gotchas:** v14 join field is `select[name="userId"]` and its options render after networkidle (wait for them). `page.screenshot` hangs on the WebGL canvas headless; capture via CDP `Page.captureScreenshot` (done in the scripts). Argon only binds on token control if enabled: call `ui.ARGON.toggle(true)`. `skipDialog` does not suppress the strike `CheckModifiersDialog`; race rolls with a timeout.
+- **Argon core 5.1.0+ drawer:** core appends a Conditions tab built from `CONFIG.statusEffects` as an array; on pf2e/sf2e it is an object. `PF2EDrawerPanel` overrides `conditionsPanel`, `getConditionLevel` and `changeCondition`. Use `actor.hasCondition`, not `actor.statuses`, for active state.
 - Player characters start with **empty weapon sets by design** (upstream only auto-fills NPCs); drag weapons in or set `flags.enhancedcombathud.weaponSets`.

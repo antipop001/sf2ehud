@@ -389,7 +389,7 @@ Hooks.on("argonInit", async (CoreHUD) => {
 			for(const effect of this.actor.items.filter(item => item.type == "condition")) {
 				effects.push({	img: effect.img, 
 								name: effect.name, 
-								tooltip: await TextEditor.enrichHTML(effect.description),
+								tooltip: await (foundry.applications?.ux?.TextEditor?.implementation || TextEditor).enrichHTML(effect.description),
 								slug : effect.system.slug,
 								isValued : effect.system.value?.isValued
 							});
@@ -1493,6 +1493,62 @@ Hooks.on("argonInit", async (CoreHUD) => {
 		
 		get template() {
 			return `/modules/${ModuleName}/templates/DrawerPanel.hbs`;
+		}
+		
+		//Argon core (5.1.0+) conditions tab: core only knows on/off statuses, so report and step
+		//valued conditions (Frightened 2, Clumsy 1, ...) through the system's condition API.
+		//Left click arrives as +1, right click as -1.
+		//Argon core 5.1.0 builds this tab with CONFIG.statusEffects.map(...), but the pf2e/sf2e systems
+		//define CONFIG.statusEffects as an object keyed by condition id, so core's version throws and
+		//takes the whole drawer (saves, skills, lore) down with it. Same tab, built from the values.
+		get conditionsPanel() {
+			if (Array.isArray(CONFIG.statusEffects) || !ARGON.DRAWER.DrawerToggleButton) return super.conditionsPanel;
+			
+			const buttons = Object.values(CONFIG.statusEffects ?? {})
+				.map(status => ({status, label : game.i18n.localize(status.name ?? status.label ?? status.id)}))
+				.sort((a, b) => a.label.localeCompare(b.label, game.i18n.lang))
+				.map(({status, label}) => new ARGON.DRAWER.DrawerToggleButton({
+					label,
+					icon : status.img ?? status.icon,
+					isActive : () => this.actor.hasCondition?.(status.id) || this.actor.statuses.has(status.id), //sf2e conditions are not in actor.statuses
+					getLevel : () => this.getConditionLevel(status),
+					onToggle : (event, delta) => this.changeCondition(status, delta)
+				}));
+			
+			return {
+				title : "enhancedcombathud.hud.conditions.name",
+				icon : "fa-solid fa-bolt",
+				categories : [{
+					gridCols : "1fr auto",
+					captions : [{label : "enhancedcombathud.hud.conditions.name"}, {label : ""}],
+					buttons
+				}]
+			};
+		}
+		
+		getConditionLevel(status) {
+			const value = this.actor?.getCondition?.(status.id)?.value;
+			return value ? {value} : null;
+		}
+		
+		async changeCondition(status, delta) {
+			const slug = status.id;
+			if (!game.pf2e?.ConditionManager?.conditions?.has?.(slug) || !this.actor?.increaseCondition) {
+				//not a system condition, keep core behaviour
+				return super.changeCondition(status, delta);
+			}
+			const valued = game.pf2e.ConditionManager.getCondition(slug)?.system.value.isValued;
+			if (delta > 0) {
+				if (!valued && this.actor.hasCondition(slug)) {
+					await this.actor.decreaseCondition(slug, {forceRemove : true}); //left click toggles an unvalued condition
+				}
+				else {
+					await this.actor.increaseCondition(slug);
+				}
+			}
+			else if (delta < 0 && this.actor.hasCondition(slug)) {
+				await this.actor.decreaseCondition(slug);
+			}
 		}
 		
 		_expandPanel(index) {

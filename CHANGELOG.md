@@ -1,3 +1,9 @@
+## v0.2.0
+- **Fix for Argon core 5.1.0:** its new drawer Conditions tab calls `CONFIG.statusEffects.map(...)`, but the sf2e (and pf2e) system defines `CONFIG.statusEffects` as an object, so the whole skills drawer failed to render (`CONFIG.statusEffects.map is not a function`). The drawer now builds that tab itself from the object's values; on systems where it is an array, core's version is used unchanged
+- Conditions tab supports valued conditions: the level shows on the button, left click adds 1 (or toggles an unvalued condition), right click removes 1. Active state comes from the system's `hasCondition`, since sf2e conditions are not in `actor.statuses`
+- Portrait effect tooltips use the namespaced `TextEditor` (the global is removed in Foundry v15)
+- Tested on Foundry 14.371, sf2e 1.7.2, Argon core 5.1.0
+
 ## v0.1.0 (SF2E fork)
 - Forked from Saibot393/enhancedcombathud-pf2e v4.0.2
 - Retargeted module.json: id `enhancedcombathud-sf2e`, requires system `sf2e` (>= 1.6.0), Foundry 14
