@@ -1,5 +1,5 @@
 import {registerPF2EECHSItems, PF2EECHActionItems, PF2EECHFreeActionItems, PF2EECHReActionItems, trainedactions, itemfromRule} from "./specialItems.js";
-import {replacewords, ModuleName, systemPath, actionUUID, sorttypes, sortdirections, getTooltipDetails, actionGlyphofItem, damageIcon, firstUpper, actioninfo, hasFeats, MAPtext, actionGlyphs, spelluseAction, itemconnectedAction, isClassFeature, connectedItem, connectedsettingAction, itemcanbetwoHanded, tabnames, sheettabbutton, itemfilter, actionfilter, sortfunction, connectedPassives, toggleFavourite, isFavourite, reloadWeapon, loadedAmmo, ammoCompatible} from "./utils.js";
+import {replacewords, ModuleName, systemPath, actionUUID, sorttypes, sortdirections, getTooltipDetails, actionGlyphofItem, damageIcon, firstUpper, actioninfo, hasFeats, MAPtext, actionGlyphs, spelluseAction, itemconnectedAction, isClassFeature, connectedItem, connectedsettingAction, areaAttackTypes, primaryTargetStrike, primaryTargetActive, autoFireAction, itemcanbetwoHanded, tabnames, sheettabbutton, itemfilter, actionfilter, sortfunction, connectedPassives, toggleFavourite, isFavourite, reloadWeapon, loadedAmmo, ammoCompatible} from "./utils.js";
 import {openNewInput} from "./popupInput.js";                                                                                                                                                                                    
 import {elementalBlastProxy} from "./proxyfake.js";  
 import {createItemMacro} from "./macro.js";
@@ -2443,7 +2443,8 @@ Hooks.on("argonInit", async (CoreHUD) => {
 									variant = action.variants[0];
 								}
 								
-								if (await variant?.roll({event : event})) {
+								let rolled = await variant?.roll({event : event});
+								if (rolled || (variant && areaAttackTypes.includes(action.type))) {//sf2e Area/Auto-Fire posts its card without returning a roll
 									used = true;
 								}
 							}
@@ -2484,10 +2485,10 @@ Hooks.on("argonInit", async (CoreHUD) => {
 			if (used) {
 				let action = actioninfo(this.item);
 				
-				if (this.isWeaponSet) {
+				if (this.isWeaponSet && !primaryTargetActive(this.item)) {//a Primary Target Strike stays a free action
 					action.actionType.value = this.actionType;
 				}
-				
+
 				useAction(action?.actionType?.value, action?.actions?.value);
 			}
 		}
@@ -2676,7 +2677,7 @@ Hooks.on("argonInit", async (CoreHUD) => {
 			
 			if (this.isWeaponSet && !(this.panel && game.settings.get(ModuleName, "directStaffuse"))) {
 				const MAPActions = [{MAP : 1}, {MAP : 2}];
-				if (this.item && (this.item.type == "weapon" || this.item.type == "shield" || this.item.type == "melee" || (this.actor.system.actions.find(action => action.slug == this.item.system.slug)?.variants?.length == 3)) && this.actionType == "action") {
+				if (this.item && (this.item.type == "weapon" || this.item.type == "shield" || this.item.type == "melee" || (this.actor.system.actions.find(action => action.slug == this.item.system.slug)?.variants?.length == 3)) && this.actionType == "action" && !areaAttackTypes.includes(connectedsettingAction(this.item)?.type)) {//Area/Auto-Fire is a save, no MAP
 					this.element.querySelector("span").id = "maintitle";
 					
 					for (let i = 0; i < MAPActions.length; i++) {
@@ -2756,8 +2757,12 @@ Hooks.on("argonInit", async (CoreHUD) => {
 									}
 								}
 								
-								if (reloadWeapon(this.item, ammoSelect.value)) {
-									useAction("action");
+								//sf2e Reload fills the magazine and takes the weapon's Reload value in Interact actions
+								let ammoBefore = this.actor.items.get(ammoSelect.value)?.quantity;
+								await reloadWeapon(this.item, ammoSelect.value, true);
+								if (ammoSelect.value && this.actor.items.get(ammoSelect.value)?.quantity !== ammoBefore) {
+									let reloadCost = Number(this.item.system.reload?.value);
+									useAction("action", Number.isInteger(reloadCost) && reloadCost > 0 ? reloadCost : 1);
 								}
 							}
 							else {
@@ -2814,6 +2819,33 @@ Hooks.on("argonInit", async (CoreHUD) => {
 					}
 				}
 				
+				if (primaryTargetStrike(this.item)) {//sf2e soldier Primary Target: switch an area weapon between Area/Auto-Fire and its free-action ranged Strike
+					let isprimary = this.item.getFlag(ModuleName, "primary-target");
+
+					let toggleData = {
+						iconclass : ["fa-solid", "fa-crosshairs"],
+						greyed : !isprimary,
+						onclick : () => {this.item.update({[`flags.${ModuleName}`] : {"primary-target" : !isprimary, "auto-fire" : false}})},
+						tooltip : this.actor.itemTypes.feat.find(feat => feat.slug == "primary-target")?.name
+					};
+
+					toggles.push(toggleData);
+				}
+
+				let autoFire = autoFireAction(this.item);
+				if (autoFire) {//sf2e automatic trait: switch between a normal Strike and Auto-Fire
+					let isautofire = this.item.getFlag(ModuleName, "auto-fire");
+
+					let toggleData = {
+						iconclass : ["fa-solid", "fa-burst"],
+						greyed : !isautofire,
+						onclick : () => {this.item.update({[`flags.${ModuleName}`] : {"auto-fire" : !isautofire, "primary-target" : false}})},
+						tooltip : autoFire.variants?.[0]?.label?.replace(/\s*\(.*\)$/, "")
+					};
+
+					toggles.push(toggleData);
+				}
+
 				if (this.item?.isThrowable && !this.item?.system?.traits?.value?.includes("consumable")) {
 					let isthrown = this.item.getFlag(ModuleName, "thrown");
 					

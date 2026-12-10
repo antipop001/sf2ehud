@@ -142,10 +142,30 @@ async function getTooltipDetails(item) {
 				value: replacewords(game.i18n.localize("PF2E.WeaponRangeN"), {range : system.area.value}) + " " + game.i18n.localize("PF2E.Area.Shape." + system.area.type)
 			});
 		}
+		else if (item.type == "weapon" || item.type == "melee") {//sf2e area weapons carry their area as a trait (area-burst-10, area-cone, ...)
+			let areaTrait = system.traits?.value?.find(trait => /^area(-|$)/.test(trait));
+			let areaLabel = areaTrait && (CONFIG.PF2E?.weaponTraits?.[areaTrait] ?? CONFIG.PF2E?.npcAttackTraits?.[areaTrait]);
+			if (areaLabel) {
+				details.push({
+					label: game.i18n.localize("PF2E.Area.Label"),
+					value: game.i18n.localize(areaLabel).replace(/^[^(]*\((.*)\)\s*$/, "$1")
+				});
+			}
+		}
+		
+		let settingAction = ((item.type == "weapon" || item.type == "melee") && item.actor) ? connectedsettingAction(item) : null;
 		
 		let Attackvalue = system.attackValue;
-		if (!Attackvalue) {
-			let action = item.actor?.system.actions.find(action => action.slug == system.slug);
+		if (areaAttackTypes.includes(settingAction?.type)) {//Area Fire / Auto-Fire: a save DC, no attack roll and no MAP
+			let areaLabel = settingAction.variants?.[0]?.label ?? "";
+			let parts = areaLabel.match(/^(.*?)\s*\((.*)\)$/);
+			details.push({
+				label: parts ? parts[1] : areaLabel,
+				value: parts ? parts[2] : ""
+			});
+		}
+		else if (!Attackvalue) {
+			let action = (item.type == "weapon" ? settingAction : null) ?? item.actor?.system.actions.find(action => action.slug == system.slug);
 			if (action?.variants?.length) {
 				Attackvalue = action.variants[0].label;
 			}
@@ -153,6 +173,10 @@ async function getTooltipDetails(item) {
 			if (!Attackvalue && item.type == "melee") {
 				Attackvalue = system?.bonus?.value
 			}
+		}
+		if (typeof Attackvalue == "string" && isNaN(Number(Attackvalue))) {//NPC strike labels read "Strike +9"
+			let bonus = Attackvalue.match(/[+-]\s*\d+/)?.[0];
+			Attackvalue = bonus !== undefined ? Number(bonus.replace(/\s/g, "")) : undefined;
 		}
 		if (Attackvalue || (Attackvalue === 0)) {
 			details.push({
@@ -370,9 +394,30 @@ function firstUpper(string) {
 function actioninfo(item) {
 	let action = {actionType : {}, actions : {}};
 	
+	if (item.type == "melee" && item.actor) {//NPC Area Fire attacks carry their own cost
+		let attack = connectedsettingAction(item);
+		if (areaAttackTypes.includes(attack?.type) && Number(attack.glyph)) {
+			action.actionType.value = "action";
+			action.actions.value = Number(attack.glyph);
+			return action;
+		}
+	}
+	
 	if (item.type == "weapon" || item.type == "shield") {
 		action.actionType.value = "action";
 		action.actions.value = 1;
+
+		if (item.actor) {
+			if (primaryTargetActive(item)) {//Primary Target: the Strike is a free action
+				action.actionType.value = "free";
+			}
+			else {//Area Fire / Auto-Fire carry their own cost (2 actions)
+				let attack = connectedsettingAction(item);
+				if (areaAttackTypes.includes(attack?.type) && Number(attack.glyph)) {
+					action.actions.value = Number(attack.glyph);
+				}
+			}
+		}
 	}
 	else {
 		if (item.system.actionType?.value) {
@@ -581,9 +626,56 @@ function connectedItem(action) {
 	return null;
 }
 
+//sf2e weapon fire modes: an area weapon's main action is Area Fire (its plain ranged Strike is an alternate usage);
+//an automatic weapon's main action is a Strike and Auto-Fire is the alternate usage
+const areaAttackTypes = ["area-fire", "auto-fire"];
+
+function hasPrimaryTarget(actor) {
+	return Boolean(actor?.itemTypes?.feat?.some(feat => feat.slug == "primary-target"));
+}
+
+function baseWeaponAction(item) {
+	if (item?.type != "weapon") return null;
+	return item.actor?.system.actions?.find(action => action.item?.id == item.id) ?? null;
+}
+
+//Auto-Fire usage of an automatic weapon, or null
+function autoFireAction(item) {
+	let action = baseWeaponAction(item);
+	if (action?.type != "strike") return null;
+	return action.altUsages?.find(usage => usage.type == "auto-fire") ?? null;
+}
+
+//the ranged Strike the soldier's Primary Target allows with a weapon that makes area attacks (Area Fire or Auto-Fire), or null
+function primaryTargetStrike(item) {
+	if (!hasPrimaryTarget(item?.actor)) return null;
+	
+	let action = baseWeaponAction(item);
+	
+	if (areaAttackTypes.includes(action?.type)) return action.altUsages?.find(usage => usage.type == "strike") ?? null;
+	
+	if (autoFireAction(item)) return action;
+	
+	return null;
+}
+
+function primaryTargetActive(item) {
+	return Boolean(item?.getFlag?.(ModuleName, "primary-target") && primaryTargetStrike(item));
+}
+
 function connectedsettingAction(item) {
 	let action;
 	if (item) {
+		if (item.getFlag?.(ModuleName, "primary-target")) {
+			let strike = primaryTargetStrike(item);
+			if (strike) return strike;
+		}
+		
+		if (item.getFlag?.(ModuleName, "auto-fire")) {
+			let autoFire = autoFireAction(item);
+			if (autoFire) return autoFire;
+		}
+		
 		let actor = item.actor;
 		
 		if (actor) {
@@ -814,7 +906,7 @@ function getLoadedAmmo(weapon) {
 
 async function reloadWeapon(weapon, ammoId, all = !1) {
 	if (!weapon.actor.inventory.has(ammoId)) return false;
-	const ammo = weapon.actor.inventory.get(ammoId, { strict: !0 }), capacity = weapon.system.ammo?.capacity ?? 0, numLoaded = getLoadedAmmo(weapon).filter((a) => !(a.isOfType("ammo") && a.isMagazine && a.system.uses.value === 0)).reduce((total, n) => total + n, 0), remainingSpace = Math.max(0, capacity - numLoaded), quantity = all ? Math.min(remainingSpace, ammo.quantity) : 1;
+	const ammo = weapon.actor.inventory.get(ammoId, { strict: !0 }), capacity = weapon.system.ammo?.capacity ?? 0, numLoaded = getLoadedAmmo(weapon).filter((a) => !(a.isOfType("ammo") && a.isMagazine && a.system.uses.value === 0)).reduce((total, n) => total + (n.quantity ?? 0), 0), remainingSpace = Math.max(0, capacity - numLoaded), quantity = all ? Math.min(remainingSpace, ammo.quantity) : 1;
 
 	remainingSpace > 0 && (await weapon.attach(ammo, {
 		quantity,
@@ -835,4 +927,4 @@ function ammoCompatible(weapon, ammoId) {
 	return weapon.system?.ammo?.baseType == ammo.system?.baseItem;
 }
 
-export {systemPath, actionsPack, actionUUID, ModuleName, settingActionSpace, sorttypes, sortdirections, tabnames, replacewords, getTooltipDetails, actionGlyphofItem, damageIcon, firstUpper, actioninfo, actionGlyphs, sheettabbutton, hasFeats, MAPtext, spelluseAction, itemconnectedAction, isClassFeature, connectedItem, connectedsettingAction, itemcanbetwoHanded, itemfilter, actionfilter, sortfunction, connectedPassives, toggleFavourite, isFavourite, hasFlySpeed, reloadWeapon, loadedAmmo, ammoCompatible}
+export {systemPath, actionsPack, actionUUID, ModuleName, areaAttackTypes, primaryTargetStrike, primaryTargetActive, autoFireAction, settingActionSpace, sorttypes, sortdirections, tabnames, replacewords, getTooltipDetails, actionGlyphofItem, damageIcon, firstUpper, actioninfo, actionGlyphs, sheettabbutton, hasFeats, MAPtext, spelluseAction, itemconnectedAction, isClassFeature, connectedItem, connectedsettingAction, itemcanbetwoHanded, itemfilter, actionfilter, sortfunction, connectedPassives, toggleFavourite, isFavourite, hasFlySpeed, reloadWeapon, loadedAmmo, ammoCompatible}

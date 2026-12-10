@@ -1,3 +1,12 @@
+## v0.3.0
+- **Soldier Primary Target:** a weapon that makes area attacks gets a crosshairs toggle when the character has Primary Target. With it on, the button makes the weapon's regular ranged Strike as a free action, with the MAP buttons available. For an area weapon that Strike is the alternate usage listed under the weapon on the sheet; area weapons otherwise can only Area Fire (Area trait), so the toggle only appears with the feat
+- **Auto-Fire:** automatic weapons get a toggle between a normal Strike and Auto-Fire (2 actions, save DC). Before, the HUD could only Strike with them. The system gives NPC automatic attacks no Auto-Fire usage, so NPCs are unchanged
+- Area Fire / Auto-Fire from the HUD now spends the system's cost (2 actions, 1 for grenades, NPC area attacks included); before, it spent nothing, because the system's area roll returns no roll object and the HUD read that as cancelled. No MAP buttons on these (they are a save, not an attack roll)
+- Weapon tooltips for Area Fire / Auto-Fire show the action and its save DC and the area from the weapon's area trait, instead of "Attack: NaN" and a MAP line
+- NPC attack tooltips no longer show "Attack: NaN" for attacks linked to a weapon item (the system labels those "Strike +9")
+- **Reload through the ammo select fills the magazine** (sf2e Reload: "how many Interact actions it takes to reload a weapon's magazine") and spends the weapon's Reload value (e.g. 2 for a machine gun). Before, it loaded one round (1 of 8 in a stellar cannon) and always spent 1 action, even when nothing loaded
+- Tested on Foundry 14.371, sf2e 1.7.2, Argon core 5.1.0 (new probes `probe_primary_target.py`, `probe_fire_modes.py`)
+
 ## v0.2.0
 - **Fix for Argon core 5.1.0:** its new drawer Conditions tab calls `CONFIG.statusEffects.map(...)`, but the sf2e (and pf2e) system defines `CONFIG.statusEffects` as an object, so the whole skills drawer failed to render (`CONFIG.statusEffects.map is not a function`). The drawer now builds that tab itself from the object's values; on systems where it is an array, core's version is used unchanged
 - Conditions tab supports valued conditions: the level shows on the button, left click adds 1 (or toggles an unvalued condition), right click removes 1. Active state comes from the system's `hasCondition`, since sf2e conditions are not in `actor.statuses`
